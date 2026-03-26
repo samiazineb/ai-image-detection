@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Détecteur Deepfake — CNN</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --card: #1a1a26;
+    --border: #2a2a3d;
+    --accent: #6c63ff;
+    --accent2: #ff6584;
+    --real: #00d68f;
+    --fake: #ff3d71;
+    --text: #e8e8f0;
+    --muted: #6b6b8a;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Animated background */
+  body::before {
+    content: '';
+    position: fixed;
+    top: -50%;
+    left: -50%;
+    width: 200%;
+    height: 200%;
+    background: radial-gradient(ellipse at 20% 50%, rgba(108,99,255,0.05) 0%, transparent 50%),
+                radial-gradient(ellipse at 80% 20%, rgba(255,101,132,0.05) 0%, transparent 50%);
+    z-index: 0;
+    animation: bgMove 15s ease-in-out infinite alternate;
+  }
+
+  @keyframes bgMove {
+    0% { transform: translate(0, 0); }
+    100% { transform: translate(2%, 2%); }
+  }
+
+  .container {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Header */
+  header {
+    text-align: center;
+    margin-bottom: 3rem;
+    animation: fadeDown 0.8s ease;
+  }
+
+  @keyframes fadeDown {
+    from { opacity: 0; transform: translateY(-20px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .logo {
+    font-family: 'Space Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--accent);
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    margin-bottom: 1rem;
+  }
+
+  h1 {
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    font-weight: 600;
+    background: linear-gradient(135deg, #fff 0%, var(--accent) 50%, var(--accent2) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    line-height: 1.2;
+    margin-bottom: 0.75rem;
+  }
+
+  .subtitle {
+    color: var(--muted);
+    font-size: 1rem;
+    font-weight: 300;
+  }
+
+  /* Stats bar */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1rem;
+    margin-bottom: 2.5rem;
+    animation: fadeUp 0.8s ease 0.2s both;
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .stat {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1rem;
+    text-align: center;
+    transition: border-color 0.3s, transform 0.3s;
+  }
+
+  .stat:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+
+  .stat-val {
+    font-family: 'Space Mono', monospace;
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: var(--accent);
+    display: block;
+  }
+
+  .stat-lbl {
+    font-size: 0.7rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-top: 0.25rem;
+  }
+
+  /* Upload zone */
+  .upload-zone {
+    background: var(--card);
+    border: 2px dashed var(--border);
+    border-radius: 16px;
+    padding: 3rem 2rem;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s;
+    margin-bottom: 1.5rem;
+    animation: fadeUp 0.8s ease 0.4s both;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .upload-zone::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(108,99,255,0.05), rgba(255,101,132,0.05));
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .upload-zone:hover,
+  .upload-zone.drag-over {
+    border-color: var(--accent);
+    transform: scale(1.01);
+  }
+
+  .upload-zone:hover::before,
+  .upload-zone.drag-over::before {
+    opacity: 1;
+  }
+
+  .upload-icon {
+    font-size: 3rem;
+    margin-bottom: 1rem;
+    display: block;
+    animation: float 3s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+
+  .upload-zone h3 {
+    font-size: 1.1rem;
+    font-weight: 500;
+    margin-bottom: 0.5rem;
+  }
+
+  .upload-zone p {
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  #fileInput { display: none; }
+
+  /* Analyze button */
+  .btn-analyze {
+    width: 100%;
+    padding: 1rem;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none;
+    border-radius: 12px;
+    color: white;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s;
+    margin-bottom: 2rem;
+    position: relative;
+    overflow: hidden;
+    animation: fadeUp 0.8s ease 0.5s both;
+  }
+
+  .btn-analyze::before {
+    content: '';
+    position: absolute;
+    top: 0; left: -100%;
+    width: 100%; height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+    transition: left 0.5s;
+  }
+
+  .btn-analyze:hover::before { left: 100%; }
+  .btn-analyze:hover { transform: translateY(-2px); box-shadow: 0 8px 30px rgba(108,99,255,0.4); }
+  .btn-analyze:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  /* Progress bar */
+  .progress-wrap {
+    display: none;
+    margin-bottom: 2rem;
+    animation: fadeUp 0.3s ease;
+  }
+
+  .progress-wrap.show { display: block; }
+
+  .progress-bar {
+    height: 4px;
+    background: var(--border);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 99px;
+    width: 0%;
+    transition: width 0.4s ease;
+    animation: shimmer 1.5s linear infinite;
+  }
+
+  @keyframes shimmer {
+    0% { filter: brightness(1); }
+    50% { filter: brightness(1.3); }
+    100% { filter: brightness(1); }
+  }
+
+  .progress-text {
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-top: 0.5rem;
+    font-family: 'Space Mono', monospace;
+  }
+
+  /* Result */
+  .result {
+    display: none;
+    animation: fadeUp 0.5s ease;
+  }
+
+  .result.show { display: block; }
+
+  .result-card {
+    background: var(--card);
+    border-radius: 16px;
+    padding: 2rem;
+    margin-bottom: 1.5rem;
+    border: 2px solid var(--border);
+    transition: border-color 0.5s;
+  }
+
+  .result-card.real { border-color: var(--real); }
+  .result-card.fake { border-color: var(--fake); }
+
+  .result-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1.5rem;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+
+  .result-label {
+    font-size: 1.8rem;
+    font-weight: 700;
+    font-family: 'Space Mono', monospace;
+  }
+
+  .result-label.real { color: var(--real); }
+  .result-label.fake { color: var(--fake); }
+
+  .confidence-badge {
+    font-family: 'Space Mono', monospace;
+    font-size: 1rem;
+    padding: 0.5rem 1.25rem;
+    border-radius: 99px;
+    font-weight: 700;
+  }
+
+  .confidence-badge.real { background: rgba(0,214,143,0.15); color: var(--real); border: 1px solid var(--real); }
+  .confidence-badge.fake { background: rgba(255,61,113,0.15); color: var(--fake); border: 1px solid var(--fake); }
+
+  /* Confidence bar */
+  .conf-bar-wrap { margin-bottom: 1rem; }
+  .conf-bar-label { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.4rem; }
+  .conf-bar { height: 8px; background: var(--border); border-radius: 99px; overflow: hidden; }
+  .conf-bar-fill { height: 100%; border-radius: 99px; transition: width 1s cubic-bezier(0.4,0,0.2,1); }
+  .conf-bar-fill.real { background: linear-gradient(90deg, #00a86b, var(--real)); }
+  .conf-bar-fill.fake { background: linear-gradient(90deg, #cc2255, var(--fake)); }
+
+  .score-text {
+    font-family: 'Space Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  /* Images grid */
+  .images-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-top: 1.5rem;
+  }
+
+  .img-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    transition: transform 0.3s;
+  }
+
+  .img-card:hover { transform: scale(1.02); }
+
+  .img-card img {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    display: block;
+    image-rendering: pixelated;
+  }
+
+  .img-card .img-label {
+    padding: 0.6rem 1rem;
+    font-size: 0.75rem;
+    color: var(--muted);
+    text-align: center;
+    font-family: 'Space Mono', monospace;
+    border-top: 1px solid var(--border);
+  }
+
+  /* Footer */
+  footer {
+    text-align: center;
+    padding: 2rem 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-family: 'Space Mono', monospace;
+    border-top: 1px solid var(--border);
+    margin-top: 3rem;
+  }
+
+  /* Preview */
+  .preview-wrap {
+    display: none;
+    margin-bottom: 1rem;
+    text-align: center;
+  }
+  .preview-wrap.show { display: block; }
+  .preview-wrap img {
+    max-height: 200px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    object-fit: contain;
+  }
+  .preview-name {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-top: 0.5rem;
+    font-family: 'Space Mono', monospace;
+  }
+
+  @media (max-width: 600px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .images-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <header>
+    <div class="logo">Deep Learning · CNN · CIFAKE</div>
+    <h1>Détecteur<br>Deepfake</h1>
+    <p class="subtitle">Détection d'images générées par IA via réseau de neurones convolutif</p>
+  </header>
+
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-val">92.95%</span>
+      <span class="stat-lbl">Accuracy</span>
+    </div>
+    <div class="stat">
+      <span class="stat-val">0.991</span>
+      <span class="stat-lbl">AUC-ROC</span>
+    </div>
+    <div class="stat">
+      <span class="stat-val">120K</span>
+      <span class="stat-lbl">Images</span>
+    </div>
+    <div class="stat">
+      <span class="stat-val">CNN</span>
+      <span class="stat-lbl">Architecture</span>
+    </div>
+  </div>
+
+  <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()">
+    <span class="upload-icon">🔍</span>
+    <h3>Déposer une image ici</h3>
+    <p>ou cliquer pour choisir un fichier · JPG, PNG, WEBP</p>
+    <input type="file" id="fileInput" accept="image/*">
+  </div>
+
+  <div class="preview-wrap" id="previewWrap">
+    <img id="previewImg" src="" alt="preview">
+    <p class="preview-name" id="previewName"></p>
+  </div>
+
+  <button class="btn-analyze" id="btnAnalyze" disabled onclick="analyze()">
+    ⚡ Analyser l'image
+  </button>
+
+  <div class="progress-wrap" id="progressWrap">
+    <div class="progress-bar">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+    <p class="progress-text" id="progressText">Initialisation...</p>
+  </div>
+
+  <div class="result" id="result">
+    <div class="result-card" id="resultCard">
+      <div class="result-header">
+        <div class="result-label" id="resultLabel"></div>
+        <div class="confidence-badge" id="confBadge"></div>
+      </div>
+      <div class="conf-bar-wrap">
+        <div class="conf-bar-label">
+          <span>Confiance du modèle</span>
+          <span id="confPct"></span>
+        </div>
+        <div class="conf-bar">
+          <div class="conf-bar-fill" id="confBarFill"></div>
+        </div>
+      </div>
+      <p class="score-text" id="scoreText"></p>
+      <div class="images-grid">
+        <div class="img-card">
+          <img id="imgOriginal" src="" alt="original">
+          <div class="img-label">Image originale</div>
+        </div>
+        <div class="img-card">
+          <img id="imgGradcam" src="" alt="gradcam">
+          <div class="img-label">Grad-CAM — zones analysées</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    Projet académique · Détection Deepfake par CNN · 2025<br>
+    Dataset CIFAKE · 120 000 images · Stable Diffusion v1.4
+  </footer>
+
+</div>
+
+<script>
+  const fileInput  = document.getElementById('fileInput');
+  const uploadZone = document.getElementById('uploadZone');
+  const btnAnalyze = document.getElementById('btnAnalyze');
+  const previewWrap= document.getElementById('previewWrap');
+  const previewImg = document.getElementById('previewImg');
+  const previewName= document.getElementById('previewName');
+  let selectedFile = null;
+
+  // Drag & drop
+  uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+  uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+  uploadZone.addEventListener('drop', e => {
+    e.preventDefault();
+    uploadZone.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  });
+
+  fileInput.addEventListener('change', e => {
+    if (e.target.files[0]) handleFile(e.target.files[0]);
+  });
+
+  function handleFile(file) {
+    selectedFile = file;
+    const reader = new FileReader();
+    reader.onload = e => {
+      previewImg.src = e.target.result;
+      previewName.textContent = file.name;
+      previewWrap.classList.add('show');
+      btnAnalyze.disabled = false;
+      document.getElementById('result').classList.remove('show');
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function setProgress(pct, text) {
+    document.getElementById('progressFill').style.width = pct + '%';
+    document.getElementById('progressText').textContent = text;
+  }
+
+  async function analyze() {
+    if (!selectedFile) return;
+
+    btnAnalyze.disabled = true;
+    document.getElementById('progressWrap').classList.add('show');
+    document.getElementById('result').classList.remove('show');
+
+    setProgress(20, 'Préparation de l\'image...');
+    await sleep(300);
+    setProgress(50, 'Analyse CNN en cours...');
+
+    const formData = new FormData();
+    formData.append('image', selectedFile);
+
+    try {
+      const response = await fetch('/predict', { method: 'POST', body: formData });
+      const data = await response.json();
+
+      setProgress(90, 'Génération Grad-CAM...');
+      await sleep(300);
+      setProgress(100, 'Terminé !');
+      await sleep(300);
+
+      showResult(data);
+    } catch (err) {
+      document.getElementById('progressText').textContent = 'Erreur : ' + err.message;
+    }
+
+    btnAnalyze.disabled = false;
+    document.getElementById('progressWrap').classList.remove('show');
+  }
+
+  function showResult(data) {
+    const isReal  = data.label === 'REAL';
+    const cls     = isReal ? 'real' : 'fake';
+    const emoji   = isReal ? '✅' : '❌';
+
+    document.getElementById('resultCard').className  = 'result-card ' + cls;
+    document.getElementById('resultLabel').className = 'result-label ' + cls;
+    document.getElementById('resultLabel').textContent = emoji + '  ' + data.label;
+    document.getElementById('confBadge').className   = 'confidence-badge ' + cls;
+    document.getElementById('confBadge').textContent = data.confidence + '%';
+    document.getElementById('confPct').textContent   = data.confidence + '%';
+    document.getElementById('confBarFill').className = 'conf-bar-fill ' + cls;
+    document.getElementById('confBarFill').style.width = '0%';
+    document.getElementById('scoreText').textContent = 'Score brut : ' + data.score + '  (< 0.5 = FAKE  ·  > 0.5 = REAL)';
+    document.getElementById('imgOriginal').src = 'data:image/png;base64,' + data.original;
+    document.getElementById('imgGradcam').src  = 'data:image/png;base64,' + data.gradcam;
+
+    document.getElementById('result').classList.add('show');
+    setTimeout(() => {
+      document.getElementById('confBarFill').style.width = data.confidence + '%';
+    }, 100);
+  }
+
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+</script>
+
+</body>
+</html>
